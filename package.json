@@ -1,7 +1,7 @@
 {
   "name": "koishi-plugin-jasper2024-discord-to-channel",
   "description": "获取 Discord 的公告消息，并推送到指定的 QQ 频道或群组 (自用插件)",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "main": "src/index.js",
   "files": [
     "src",
