@@ -1,6 +1,6 @@
 {
   "name": "koishi-plugin-jasper2024-discord-to-channel",
-  "description": "获取 Discord 的消息，并发送到指定的频道 (自用)",
+  "description": "获取 Discord 的公告消息，并推送到指定的 QQ 频道或群组 (自用插件)",
   "version": "0.1.1",
   "main": "src/index.js",
   "files": [
@@ -15,8 +15,10 @@
     "discord",
     "truckersmp"
   ],
+  "author": "Jasper2024",
   "dependencies": {
-    "markdown-it": "^14.1.0"
+    "markdown-it": "^14.1.0",
+    "puppeteer": "^25.17.0"
   },
   "peerDependencies": {
     "koishi": "^4.18.7"

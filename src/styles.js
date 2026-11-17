@@ -1,9 +1,6 @@
-// src/styles.js
-
 const BASE_CSS = `
     * { box-sizing: border-box; margin: 0; padding: 0; }
     
-    /* 整体背景：深邃夜空 + 微微的彩色光晕 */
     body {
         background-color: #0b0f19;
         background-image: 
@@ -17,7 +14,6 @@ const BASE_CSS = `
         padding: 40px 20px;
     }
     
-    /* 气泡卡片基础样式 */
     .bubble {
         background: rgba(30, 41, 59, 0.4);
         backdrop-filter: blur(20px);
@@ -42,9 +38,7 @@ const BASE_CSS = `
     }
 `
 
-// ==========================================
 // 1. 新版本通知图 (NOTIFICATION_CSS)
-// ==========================================
 const NOTIFICATION_CSS = BASE_CSS + `
     .card { 
         width: 880px; 
@@ -55,14 +49,21 @@ const NOTIFICATION_CSS = BASE_CSS + `
     }
     .brand::before { background: #3b82f6; box-shadow: 0 0 10px #3b82f6; }
     
-    /* 头部纵向排版 */
+    /* 头部排版：微调对齐 */
     .header {
         display: flex;
         flex-direction: column;
-        gap: 12px;
+        gap: 16px;
+        padding-left: 4px;
     }
     
-    .version-box { display: flex; flex-direction: column; gap: 4px; }
+    /* 🔧 版本号区域：横向排列，旧 -> 箭头 -> 新 */
+    .version-box { 
+        display: flex; 
+        flex-direction: row; 
+        align-items: center; 
+        gap: 12px; 
+    }
     
     .new-version {
         font-size: 64px;
@@ -73,58 +74,84 @@ const NOTIFICATION_CSS = BASE_CSS + `
         -webkit-text-fill-color: transparent;
         line-height: 1;
         letter-spacing: -3px;
+        margin-left: -4px; /* 抵消字体左侧自带留白 */
     }
     
+    /* 🔧 旧版本号：小字号 + 删除线 */
     .old-version {
-        font-size: 16px;
+        font-size: 20px;
         color: #64748b;
         text-decoration: line-through;
         font-family: ui-monospace, monospace;
         font-weight: 500;
+        letter-spacing: -1px;
+    }
+
+    /* 🔧 箭头样式 */
+    .version-arrow {
+        color: #475569;
+        font-size: 24px;
+        font-weight: 300;
+        margin: 0 4px;
+        transform: translateY(-2px); /* 稍微上抬，与大号数字中部对齐 */
     }
     
-    .time-text { 
-        font-size: 14px; 
-        color: #64748b; 
-        font-family: ui-monospace, monospace;
+    /* 信息列表容器 */
+    .info-list {
         display: flex;
-        align-items: center;
-        gap: 6px;
-        margin-top: 4px;
+        flex-direction: column;
+        gap: 12px;
+        margin-top: 8px;
     }
-    
-    /* 游戏版本气泡组 */
-    .body { display: flex; flex-direction: column; gap: 16px; margin-top: 12px; }
-    .section-title {
-        font-size: 12px;
-        font-weight: 700;
-        color: #64748b;
-        letter-spacing: 1px;
-        text-transform: uppercase;
-    }
-    .game-list { display: flex; gap: 16px; }
-    .game-card {
-        flex: 1;
-        padding: 20px 24px;
+
+    /* 通用信息卡片 */
+    .info-card {
         display: flex;
         justify-content: space-between;
         align-items: center;
+        padding: 16px 20px;
+        width: 100%;
+        background: rgba(255, 255, 255, 0.02);
+        border-radius: 12px;
     }
-    .game-card.ets2 { border-left: 4px solid #3b82f6; }
-    .game-card.ats { border-left: 4px solid #f97316; }
+
+    /* 时间卡片专属：纵向布局，弱化数值 */
+    .info-card.time {
+        border-left: 3px solid #64748b;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 4px;
+        padding: 14px 20px; 
+    }
+    .info-card.time .label { 
+        font-size: 11px; 
+        font-weight: 700; 
+        color: #94a3b8; 
+        letter-spacing: 0.5px; 
+    }
+    .info-card.time .value { 
+        font-size: 14px; 
+        font-weight: 600; 
+        color: #cbd5e1; 
+        font-family: ui-monospace, monospace; 
+    }
+
+    /* 游戏卡片专属：蓝/橙竖条 */
+    .info-card.ets2 { border-left: 4px solid #3b82f6; }
+    .info-card.ats { border-left: 4px solid #f97316; }
     
-    .game-info { display: flex; flex-direction: column; gap: 4px; }
-    .game-name { font-size: 11px; font-weight: 700; color: #94a3b8; letter-spacing: 0.5px;}
-    .game-version { 
+    .info-card .game-info { display: flex; flex-direction: column; gap: 4px; }
+    .info-card .game-name { font-size: 11px; font-weight: 700; color: #94a3b8; letter-spacing: 0.5px;}
+    .info-card .game-version { 
         font-size: 22px; 
         font-weight: 800; 
         color: #f8fafc; 
         font-family: ui-monospace, monospace;
     }
     
-    /* 底部提示气泡 */
     .footer-note { 
-        padding: 20px 24px;
+        padding: 16px 20px;
         font-size: 15px; 
         color: #93c5fd; 
         font-weight: 600;
@@ -133,12 +160,12 @@ const NOTIFICATION_CSS = BASE_CSS + `
         gap: 12px;
         background: rgba(59, 130, 246, 0.1);
         border: 1px solid rgba(59, 130, 246, 0.2);
+        border-radius: 12px;
+        margin-top: 4px; 
     }
 `
 
-// ==========================================
-// 2. 公告详情图 (ANNOUNCEMENT_CSS) - 保持当前最完美的状态
-// ==========================================
+// 2. 公告详情图 (ANNOUNCEMENT_CSS)
 const ANNOUNCEMENT_CSS = BASE_CSS + `
     .card { 
         width: 1000px; 
@@ -149,14 +176,12 @@ const ANNOUNCEMENT_CSS = BASE_CSS + `
     }
     .brand::before { background: #a1a1aa; }
     
-    /* 头部纵向排版 */
     .header {
         display: flex;
         flex-direction: column;
         gap: 12px;
     }
     
-    /* 版本号 */
     .new-version { 
         font-size: 64px; 
         font-weight: 900; 
@@ -165,21 +190,28 @@ const ANNOUNCEMENT_CSS = BASE_CSS + `
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; 
         line-height: 1;
     }
-    
-    /* 极简风格的时间 */
-    .time-text { 
-        font-size: 14px; 
-        color: #64748b; 
-        font-family: ui-monospace, monospace;
+
+    .time-card {
         display: flex;
+        justify-content: space-between;
         align-items: center;
-        gap: 6px;
+        padding: 16px 20px;
+        width: 100%;
+        border-left: 3px solid #64748b;
+        background: rgba(255, 255, 255, 0.02);
+        border-radius: 12px;
     }
+    .time-card .label { font-size: 11px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; }
+    .time-card .value { font-size: 16px; font-weight: 700; color: #e2e8f0; font-family: ui-monospace, monospace; }
     
-    /* 游戏版本条 */
-    .game-wrapper { display: flex; gap: 16px; margin-top: 12px; }
+    .game-wrapper { 
+        display: flex; 
+        flex-direction: column; 
+        gap: 12px; 
+        margin-top: 12px; 
+    }
     .game-card {
-        flex: 1;
+        width: 100%;
         padding: 16px 20px;
         display: flex;
         justify-content: space-between;
@@ -190,7 +222,6 @@ const ANNOUNCEMENT_CSS = BASE_CSS + `
     .game-name { font-size: 11px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px;}
     .game-version { font-size: 18px; font-weight: 800; color: #f8fafc; font-family: ui-monospace, monospace; }
     
-    /* 内容气泡区 */
     .notice-wrapper {
         padding: 32px;
         border-top: 1px solid rgba(255, 255, 255, 0.05);
@@ -245,9 +276,7 @@ const ANNOUNCEMENT_CSS = BASE_CSS + `
     }
 `
 
-// ==========================================
 // 3. 历史版本长图 (HISTORY_CSS)
-// ==========================================
 const HISTORY_CSS = BASE_CSS + `
     .container { 
         width: 800px; 
@@ -301,9 +330,7 @@ const HISTORY_CSS = BASE_CSS + `
     .version-item .date { font-size: 14px; color: #94a3b8; font-weight: 500; }
 `
 
-// ==========================================
 // 4. 通用 Markdown 消息 (MESSAGE_CSS)
-// ==========================================
 const MESSAGE_CSS = BASE_CSS + `
     .card { 
         width: 1000px; 

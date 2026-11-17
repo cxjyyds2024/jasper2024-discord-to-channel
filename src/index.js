@@ -1,10 +1,9 @@
 const { Schema } = require('koishi')
 const MarkdownIt = require('markdown-it')
 const { ANNOUNCEMENT_CSS, HISTORY_CSS, MESSAGE_CSS, NOTIFICATION_CSS } = require('./styles')
+const setupDebugCommands = require('./commands') // 引入外部独立文件
 
-// ==========================================
-// 常量
-// ==========================================
+// 常量定义
 
 const VERSION_API_ENDPOINT = 'https://api.truckersmp.com/v2/version'
 const TRANSLATE_ENDPOINT = 'https://fanyi-api.baidu.com/ait/api/aiTextTranslate'
@@ -13,7 +12,7 @@ const TABLE = 'truckersmp_update_messages'
 
 const HOURS_24 = 24 * 60 * 60 * 1000
 const CHECK_MINUTES = [10, 15, 20, 25, 30]
-const SLOW_CHECK_MINUTES = [60] // 30分钟后追加一次1小时的兜底检测
+const SLOW_CHECK_MINUTES = [60] // 追加 60 分钟后的兜底检测
 const TOKEN_REFRESH_MARGIN = 60_000
 
 const ANNOUNCEMENT_RESULT = Object.freeze({
@@ -37,9 +36,7 @@ const markdown = new MarkdownIt({
 	typographer: true,
 })
 
-// ==========================================
-// 文本工具
-// ==========================================
+// 文本处理
 
 function normalizeNewlines(text) {
 	if (!text) return text
@@ -52,7 +49,11 @@ function normalizeNewlines(text) {
 
 function escapeHtml(value) {
 	return String(value ?? '').replace(/[&<>"']/g, char => ({
-		'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+		'&': '&amp;',
+		'<': '&lt;',
+		'>': '&gt;',
+		'"': '&quot;',
+		"'": '&#39;',
 	})[char])
 }
 
@@ -109,17 +110,13 @@ function formatHistoryDate(value) {
 	return String(value).replace('T', ' ').replace(/\.\d+Z?$/, '').slice(0, 19)
 }
 
-// ==========================================
 // Markdown 渲染
-// ==========================================
 
 function markdownToHtml(text) {
 	return markdown.render(normalizeNewlines(text || ''))
 }
 
-// ==========================================
 // 消息内容构建
-// ==========================================
 
 function buildGameVersions(row) {
 	const game = []
@@ -177,9 +174,7 @@ function buildHistoryVersionMarkdown(rows) {
 	].join('\n')
 }
 
-// ==========================================
-// HTML 模板
-// ==========================================
+// 图片模板
 
 function buildVersionNotificationHtml(row) {
 	const gameVersions = buildGameVersions(row)
@@ -188,49 +183,47 @@ function buildVersionNotificationHtml(row) {
 		const match = item.match(/^(ETS2|ATS)\s+(.+)$/)
 		if (match) versionMap[match[1]] = match[2]
 	}
-
 	const gameHtml = [
 		{ key: 'ETS2', className: 'ets2', label: 'EURO TRUCK SIMULATOR 2' },
 		{ key: 'ATS', className: 'ats', label: 'AMERICAN TRUCK SIMULATOR' },
 	]
 		.filter(game => versionMap[game.key])
 		.map(game => `
-            <div class="game-card bubble ${game.className}">
-                <div class="game-info">
-                    <div class="game-name">${game.label}</div>
-                    <div class="game-version">${escapeHtml(versionMap[game.key])}</div>
-                </div>
-            </div>
-        `).join('')
+			<div class="info-card bubble ${game.className}">
+				<div class="game-info">
+					<div class="game-name">${game.label}</div>
+					<div class="game-version">${escapeHtml(versionMap[game.key])}</div>
+				</div>
+			</div>
+		`).join('')
 
 	return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head><meta charset="UTF-8"><style>${NOTIFICATION_CSS}</style></head>
 <body>
-    <article class="card bubble">
-        <header class="header">
-            <div class="brand">${escapeHtml(BRAND.notification)}</div>
-            
-            <div class="version-box">
-                <div class="new-version">${escapeHtml(row.version || '未知版本')}</div>
-                ${row.oldVersion ? `<div class="old-version">旧版本：${escapeHtml(row.oldVersion)}</div>` : ''}
-            </div>
-            
-            <div class="time-text">
-                更新时间 ${escapeHtml(row.versionTimeUtc8 || '未知时间')} (UTC+8)
-            </div>
-        </header>
+	<article class="card bubble">
+		<header class="header">
+			<div class="brand">${escapeHtml(BRAND.notification)}</div>
+			<div class="version-box">
+				${row.oldVersion ? `
+					<div class="old-version">${escapeHtml(row.oldVersion)}</div>
+					<div class="version-arrow">➔</div>
+				` : ''}
+				<div class="new-version">${escapeHtml(row.version || '未知版本')}</div>
+			</div>
+		</header>
 
-        <main class="body">
-            ${gameHtml ? `
-            <div class="section-title">支持游戏版本</div>
-            <div class="game-list">${gameHtml}</div>
-            ` : ''}
-            <div class="footer-note bubble">
-                <span>🚀 检测到新版本，请及时更新游戏客户端。</span>
-            </div>
-        </main>
-    </article>
+		<main class="info-list">
+			<div class="info-card time bubble">
+				<div class="label">更新时间</div>
+				<div class="value">${escapeHtml(row.versionTimeUtc8 || '未知时间')} (UTC+8)</div>
+			</div>
+			${gameHtml}
+			<div class="footer-note bubble">
+				<span>🚀 检测到新版本，请及时更新游戏客户端。</span>
+			</div>
+		</main>
+	</article>
 </body>
 </html>`
 }
@@ -260,11 +253,11 @@ function buildAnnouncementHtml(row, includeOriginal) {
 		: [{ title: '更新内容', content: translated || original || '暂无公告内容' }]
 
 	const sectionHtml = sections.map(section => `
-        <section class="notice-wrapper bubble">
-            <div class="section-heading"><span class="heading-bar"></span><span>${escapeHtml(section.title)}</span></div>
-            <div class="content">${renderAnnouncementContent(section.content)}</div>
-        </section>
-    `).join('')
+		<section class="notice-wrapper bubble">
+			<div class="section-heading"><span class="heading-bar"></span><span>${escapeHtml(section.title)}</span></div>
+			<div class="content">${renderAnnouncementContent(section.content)}</div>
+		</section>
+	`).join('')
 
 	const gameVersions = buildGameVersions(row)
 	const versionMap = {}
@@ -279,34 +272,34 @@ function buildAnnouncementHtml(row, includeOriginal) {
 	]
 		.filter(game => versionMap[game.key])
 		.map(game => `
-            <div class="game-card bubble ${game.className}">
-                <div class="game-name">${game.label}</div>
-                <div class="game-version">${escapeHtml(versionMap[game.key])}</div>
-            </div>
-        `).join('')
+			<div class="game-card bubble ${game.className}">
+				<div class="game-name">${game.label}</div>
+				<div class="game-version">${escapeHtml(versionMap[game.key])}</div>
+			</div>
+		`).join('')
 
 	return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head><meta charset="UTF-8"><style>${ANNOUNCEMENT_CSS}</style></head>
 <body>
-    <article class="card bubble">
-        <header class="header">
-            <div class="brand">${escapeHtml(BRAND.announcement)}</div>
-            <!-- 版本号 -->
-            <div class="new-version">${escapeHtml(row.version || '未知版本')}</div>
-            <!-- 时间紧贴版本号下方，极简灰字 -->
-            <div class="time-text">
-                更新时间 ${escapeHtml(row.versionTimeUtc8 || '未知时间')} (UTC+8)
-            </div>
-        </header>
-        
-        <main class="main">
-            <div class="game-wrapper">
-                ${gameHtml || '<div class="game-card bubble" style="flex:1; justify-content:center; color:#64748b;">暂无游戏版本信息</div>'}
-            </div>
-            ${sectionHtml}
-        </main>
-    </article>
+	<article class="card bubble">
+		<header class="header">
+			<div class="brand">${escapeHtml(BRAND.announcement)}</div>
+			<div class="new-version">${escapeHtml(row.version || '未知版本')}</div>
+		</header>
+
+		<main class="main">
+			<div class="time-card bubble">
+				<div class="label">更新时间</div>
+				<div class="value">${escapeHtml(row.versionTimeUtc8 || '未知时间')} (UTC+8)</div>
+			</div>
+			<div class="game-wrapper">
+				${gameHtml || '<div class="game-card bubble" style="flex:1; justify-content:center; color:#64748b;">暂无游戏版本信息</div>'}
+			</div>
+
+			${sectionHtml}
+		</main>
+	</article>
 </body>
 </html>`
 }
@@ -319,31 +312,31 @@ function buildHistoryVersionHtml(rows) {
 	function renderList(list) {
 		if (!list.length) return ''
 		return `
-            <div class="version-list">
-                ${list.map(row => `
-                    <div class="version-item bubble">
-                        <span class="version">${escapeHtml(row.version)}</span>
-                        <span class="date">${escapeHtml(formatHistoryDate(row.versionTimeUtc8 || row.createdAt))}</span>
-                    </div>
-                `).join('')}
-            </div>
-        `
+			<div class="version-list">
+				${list.map(row => `
+					<div class="version-item bubble">
+						<span class="version">${escapeHtml(row.version)}</span>
+						<span class="date">${escapeHtml(formatHistoryDate(row.versionTimeUtc8 || row.createdAt))}</span>
+					</div>
+				`).join('')}
+			</div>
+		`
 	}
 
 	function renderSection(title, icon, count, type, list) {
 		if (count === 0) return ''
 		return `
-            <section class="section">
-                <div class="section-title">
-                    <div class="section-name">
-                        <span class="icon">${icon}</span>
-                        <span>${title}</span>
-                    </div>
-                    <span class="count ${type}">${count}</span>
-                </div>
-                ${renderList(list)}
-            </section>
-        `
+			<section class="section">
+				<div class="section-title">
+					<div class="section-name">
+						<span class="icon">${icon}</span>
+						<span>${title}</span>
+					</div>
+					<span class="count ${type}">${count}</span>
+				</div>
+				${renderList(list)}
+			</section>
+		`
 	}
 
 	const isEmpty = hasTranslation.length === 0 && noTranslation.length === 0 && noAnnouncement.length === 0
@@ -353,18 +346,18 @@ function buildHistoryVersionHtml(rows) {
 <html lang="zh-CN">
 <head><meta charset="UTF-8"><style>${HISTORY_CSS}</style></head>
 <body>
-    <main class="container bubble">
-        <header class="header">
-            <span class="brand">${escapeHtml(BRAND.history)}</span>
-            <h1 class="title">TruckersMP 历史版本</h1>
-        </header>
-        <main class="content">
-            ${emptyHtml}
-            ${renderSection('已有中文译文', '🌐', hasTranslation.length, 'success', hasTranslation)}
-            ${renderSection('暂无中文译文', '⚠️', noTranslation.length, 'warning', noTranslation)}
-            ${renderSection('暂无公告', '📢', noAnnouncement.length, 'muted', noAnnouncement)}
-        </main>
-    </main>
+	<main class="container bubble">
+		<header class="header">
+			<span class="brand">${escapeHtml(BRAND.history)}</span>
+			<h1 class="title">TruckersMP 历史版本</h1>
+		</header>
+		<main class="content">
+			${emptyHtml}
+			${renderSection('已有中文译文', '🌐', hasTranslation.length, 'success', hasTranslation)}
+			${renderSection('暂无中文译文', '⚠️', noTranslation.length, 'warning', noTranslation)}
+			${renderSection('暂无公告', '📢', noAnnouncement.length, 'muted', noAnnouncement)}
+		</main>
+	</main>
 </body>
 </html>`
 }
@@ -374,25 +367,21 @@ function buildMessageHtml(content, brand = BRAND.message) {
 <html lang="zh-CN">
 <head><meta charset="UTF-8"><style>${MESSAGE_CSS}</style></head>
 <body>
-    <article class="card bubble">
-        <header class="header"><div class="brand">${escapeHtml(brand)}</div></header>
-        <main class="content">${markdownToHtml(content)}</main>
-    </article>
+	<article class="card bubble">
+		<header class="header"><div class="brand">${escapeHtml(brand)}</div></header>
+		<main class="content">${markdownToHtml(content)}</main>
+	</article>
 </body>
 </html>`
 }
 
-// ==========================================
 // 插件主体
-// ==========================================
 
 module.exports = {
 	name: 'discord-to-channel',
 	inject: ['http', 'database', 'puppeteer'],
 
 	Config: Schema.object({
-		enableTestPush: Schema.boolean().default(false).description('是否启用测试推送命令'),
-		enableForceFetch: Schema.boolean().default(false).description('是否启用强制拉取测试命令（默认隐藏）'),
 		versionCheck: Schema.object({
 			enabled: Schema.boolean().default(true).description('启用 TruckersMP 版本检测'),
 			interval: Schema.number().default(10).min(0).description('轮询间隔（单位：分钟）。设为 0 则仅在启动时检测一次'),
@@ -425,11 +414,21 @@ module.exports = {
 				includeOriginal: Schema.boolean().default(false).description('是否同时发送原始公告和中文译文'),
 			}).description('发送到群'),
 		}).description('公告检测'),
+		
+		// 新增的测试调试栏
+		debugOptions: Schema.object({
+			enableTestPush: Schema.boolean().default(false).description('是否启用测试推送命令'),
+			enableForceFetch: Schema.boolean().default(false).description('是否启用强制拉取测试命令'),
+		}).description('测试调试'),
 	}),
 
 	apply(ctx, config) {
 		const logger = ctx.logger('discord-to-channel')
 		let announcementApi = null
+
+		// 兼容旧的配置读取，并且挂载到配置对象上，方便内部使用
+		config.enableTestPush = config.debugOptions?.enableTestPush ?? false
+		config.enableForceFetch = config.debugOptions?.enableForceFetch ?? false
 
 		ctx.model.extend(TABLE, {
 			id: 'unsigned',
@@ -558,7 +557,8 @@ module.exports = {
 		async function renderHtmlToPng(html, viewportWidth) {
 			const page = await ctx.puppeteer.page()
 			try {
-				await page.setViewport({ width: viewportWidth, height: 200, deviceScaleFactor: 1 })
+				const scale = 2
+				await page.setViewport({ width: viewportWidth, height: 200, deviceScaleFactor: scale })
 				await page.setContent(html, { waitUntil: 'domcontentloaded' })
 				await page.evaluate(async () => { await document.fonts.ready })
 				const contentHeight = await page.evaluate(() => {
@@ -566,7 +566,7 @@ module.exports = {
 					const root = document.documentElement
 					return Math.max(body.scrollHeight, body.offsetHeight, root.clientHeight, root.scrollHeight, root.offsetHeight)
 				})
-				await page.setViewport({ width: viewportWidth, height: contentHeight, deviceScaleFactor: 1 })
+				await page.setViewport({ width: viewportWidth, height: contentHeight, deviceScaleFactor: scale })
 				return await page.screenshot({ type: 'png', fullPage: true })
 			} finally {
 				await page.close()
@@ -593,6 +593,7 @@ module.exports = {
 			let versionChecking = false
 			let baselineVersion = null
 
+			// 获取并持久化当前版本；版本发生变化时触发公告检测和更新通知。
 			async function fetchVersionInfo() {
 				if (versionChecking) return
 				versionChecking = true
@@ -683,10 +684,8 @@ module.exports = {
 			const completedResults = new Map()
 			const checkingVersions = new Map()
 
-			// 记录每个版本的实时检测进度
 			const progressCache = new Map()
 
-			// 对外暴露的获取进度方法
 			function getVersionProgress(targetVersion) {
 				return progressCache.get(targetVersion) ?? null
 			}
@@ -703,6 +702,7 @@ module.exports = {
 				pendingTimers.delete(version)
 			}
 
+			// 标记版本检测结束，并清理该版本尚未触发的定时任务。
 			function markDone(version, result) {
 				doneVersions.add(version)
 				completedResults.set(version, result)
@@ -733,7 +733,7 @@ module.exports = {
 			}
 
 			/**
-			 * 返回译文字符串；未启用或翻译失败时返回 null。
+			 * 返回中文译文；未启用翻译或翻译失败时返回 null。
 			 */
 			async function translateText(text) {
 				if (!annConfig.translate?.enabled || !text) {
@@ -777,8 +777,7 @@ module.exports = {
 			}
 
 			/**
-			 * 自动公告推送：向全部配置群发送。
-			 * 与手动「最新公告 / 历史公告」使用同一公告模板，品牌一致。
+			 * 将公告推送到已配置的目标群，支持图片和 Markdown 格式。
 			 */
 			async function sendAnnouncement(row) {
 				if (!annConfig.sendTo?.enabled) return
@@ -801,11 +800,8 @@ module.exports = {
 			}
 
 			/**
-			 * 保存公告，并关联对应版本记录。
-			 *
-			 * 返回值：
-			 * - filled：成功保存或补充公告
-			 * - 其他值：跳过当前公告
+			 * 保存公告并关联版本记录。
+			 * 返回 filled 表示保存或补充成功，其他值表示跳过当前公告。
 			 */
 			async function saveAnnouncement(message) {
 				const announcementId = String(message.id)
@@ -823,7 +819,7 @@ module.exports = {
 				if (dup.length) {
 					const row = dup[0]
 
-					// 已保存原文但没有译文时，补充翻译。
+					// 对已存在的公告记录补充缺失的中文译文。
 					if (row.announcementText && !row.translatedText) {
 						const translatedText = await translateText(
 							row.announcementText,
@@ -924,7 +920,7 @@ module.exports = {
 			}
 
 			/**
-			 * 执行一次指定版本的公告检测。
+			 * 执行指定版本的一轮公告检测。
 			 */
 			async function performFetchAnnouncements(targetVersion) {
 				if (!targetVersion || doneVersions.has(targetVersion)) {
@@ -932,7 +928,6 @@ module.exports = {
 						?? ANNOUNCEMENT_RESULT.NOT_FOUND
 				}
 
-				// 数据库中已有公告时不再请求 Discord。
 				try {
 					const existing = await ctx.database.get(
 						TABLE,
@@ -1026,7 +1021,7 @@ module.exports = {
 			}
 
 			/**
-			 * 同一版本同时只允许一个检测任务执行。
+			 * 保证同一版本同时只有一个公告检测任务运行。
 			 */
 			function fetchAnnouncements(targetVersion) {
 				if (!targetVersion) {
@@ -1060,7 +1055,7 @@ module.exports = {
 			}
 
 			/**
-			 * 安排高频检测与 1 小时兜底检测。
+			 * 安排指定版本的多轮公告检测。
 			 */
 			function scheduleAnnouncementChecks(targetVersion) {
 				if (!targetVersion || doneVersions.has(targetVersion)) {
@@ -1081,7 +1076,7 @@ module.exports = {
 
 						let result = await fetchAnnouncements(targetVersion)
 
-						// 最后一轮等待已经执行中的任务，避免重复请求。
+						// 最后一轮若已有检测任务运行，则等待其完成，避免并发重复请求。
 						if (
 							result === ANNOUNCEMENT_RESULT.CHECKING &&
 							isLast &&
@@ -1173,7 +1168,6 @@ module.exports = {
 									logger.error(
 										`版本 ${targetVersion} 所有轮次检测结束，且网络请求失败。强制标记为已检查，避免状态卡死`,
 									)
-									// 新增兜底：即使失败了，也把状态改为已检查，防止一直卡在“检测中”
 									const rows = await ctx.database.get(TABLE, { version: targetVersion }, { limit: 1 })
 									if (rows.length && !rows[0].announcementId) {
 										await ctx.database.set(TABLE, rows[0].id, {
@@ -1195,11 +1189,9 @@ module.exports = {
 					}
 				}
 
-				// 将短期高频轮询与 1 小时兜底合并
 				const allChecks = [...CHECK_MINUTES, ...SLOW_CHECK_MINUTES]
 				const totalRounds = allChecks.length
 
-				// 刚触发时的初始进度
 				progressCache.set(targetVersion, {
 					currentRound: 1,
 					totalRounds,
@@ -1210,8 +1202,7 @@ module.exports = {
 				allChecks.forEach((min, index) => {
 					const timer = setTimeout(() => {
 						timers.delete(timer)
-						
-						// 每轮触发时更新当前进度
+
 						const isLast = index === totalRounds - 1
 						progressCache.set(targetVersion, {
 							currentRound: index + 1,
@@ -1245,6 +1236,7 @@ module.exports = {
 			}
 		}
 
+		// 启动时恢复未完成的公告检测，再按配置启动版本轮询。
 		ctx.on('ready', async () => {
 			if (config.announcementCheck.enabled) {
 				announcementApi = setupAnnouncementCheck(config.announcementCheck)
@@ -1256,15 +1248,13 @@ module.exports = {
 							logger.info(`版本 ${row.version} 已有公告记录，跳过重启补检测`)
 							continue
 						}
-						
-						// 如果距离上次更新已经超过 1.5 小时，说明是之前卡死的残留任务
+
 						if (Date.now() - new Date(row.updatedAt).getTime() > 1.5 * 60 * 60 * 1000) {
 							logger.info(`版本 ${row.version} 检测已超时，重启时立即执行一次补拉`)
 							announcementApi.fetchAnnouncements(row.version).catch(err => {
 								logger.error(`重启救场补拉版本 ${row.version} 公告失败：%o`, err)
 							})
 						} else {
-							// 如果是刚触发不久的任务（比如刚更新完插件重启），则恢复常规定时器
 							logger.info(`重启恢复常规公告检测调度：${row.version}`)
 							announcementApi.scheduleAnnouncementChecks(row.version)
 						}
@@ -1296,26 +1286,6 @@ module.exports = {
 			const results = await sendToGroups(annConfig, [groupOpenid], content, () => buildAnnouncementImage(row, sendConfig.includeOriginal))
 			const success = results.filter(item => item.ok).length
 			logger.info(`Markdown ${actionName}完成：版本 ${row.version}，成功 ${success} 个群`)
-		}
-
-		async function handleTestPush(version, session) {
-			const annConfig = config.announcementCheck
-			const sendConfig = annConfig?.sendTo
-			if (!sendConfig?.enabled) return '测试推送失败：请先启用 QQ 群发送功能'
-
-			const groupOpenid = session?.guildId?.trim()
-			if (!groupOpenid) return '测试推送失败：请在 QQ 群内执行此命令'
-
-			const targetVersion = version?.trim()
-			const row = targetVersion ? await findRowByVersion(targetVersion) : await findLatestRow()
-			if (!row) return targetVersion ? `未找到版本 ${targetVersion} 的记录` : '暂无版本记录'
-
-			const content = buildContent(row, sendConfig.includeOriginal)
-			logger.info(`开始测试推送：版本 ${row.version}，目标群 ${groupOpenid}，发送格式 ${sendConfig.format}`)
-
-			const results = await sendToGroups(annConfig, [groupOpenid], content, () => buildAnnouncementImage(row, sendConfig.includeOriginal))
-			if (!results.some(item => item.ok)) return '测试推送失败，请查看日志'
-			logger.info(`测试推送完成：版本 ${row.version}`)
 		}
 
 		async function handleLatestAnnouncement(session) {
@@ -1354,8 +1324,6 @@ module.exports = {
 					? `未找到版本 ${targetVersion} 的记录`
 					: '暂无任何版本记录'
 			}
-
-			// 1. 判断公告状态
 			let statusText = ''
 			let progressText = ''
 
@@ -1365,24 +1333,20 @@ module.exports = {
 				statusText = '📭 确认无公告（已完成）'
 			} else {
 				statusText = '⏳ 检测中...'
-				
-				// 判断是否超时（比如超过1小时）
+
 				const updateTime = new Date(row.updatedAt).getTime()
 				if (Date.now() - updateTime > 1 * 60 * 60 * 1000) {
 					statusText = '⚠️ 检测异常超时，正在为您尝试补拉一次公告...'
-					
-					// 立刻发起拉取，并阻塞等待结果，直接反馈给用户
+
 					if (announcementApi) {
 						try {
-							// 覆盖内存中的 doneVersions 状态，强制重新拉取
 							const result = await announcementApi.fetchAnnouncements(row.version)
-							
+
 							if (result === ANNOUNCEMENT_RESULT.FOUND) {
 								statusText = '✅ 补拉成功，公告已保存并推送！'
 								row = await findRowByVersion(row.version) // 重新获取最新数据库状态
 							} else if (result === ANNOUNCEMENT_RESULT.NOT_FOUND) {
 								statusText = '📭 补拉完成，暂未发现公告，请稍后再试。'
-								// 更新数据库，避免一直卡在检测中
 								await ctx.database.set(TABLE, row.id, { announcementChecked: true, updatedAt: new Date() })
 								row = { ...row, announcementChecked: true }
 							} else {
@@ -1395,8 +1359,6 @@ module.exports = {
 					}
 				}
 			}
-
-			// 2. 判断当前运行到第几轮，以及下一次触发的时间
 			if (announcementApi) {
 				const progressInfo = announcementApi.getVersionProgress(row.version)
 				if (progressInfo) {
@@ -1430,58 +1392,6 @@ module.exports = {
 			].join('\n')
 		}
 
-
-		async function handleForceFetch(version, session) {
-			const targetVersion = version?.trim()
-			const row = targetVersion ? await findRowByVersion(targetVersion) : await findLatestRow()
-
-			if (!row) {
-				return targetVersion ? `未找到版本 ${targetVersion} 的记录` : '暂无任何版本记录'
-			}
-
-			if (!announcementApi) {
-				return '公告检测模块未启用，请检查配置。'
-			}
-
-			if (row.announcementId) {
-				return `版本 ${row.version} 已有公告，无需强制拉取。`
-			}
-
-			logger.info(`收到手动强制拉取请求：版本 ${row.version}`)
-
-			try {
-				const result = await announcementApi.fetchAnnouncements(row.version)
-				
-				if (result === ANNOUNCEMENT_RESULT.FOUND) {
-					return `✅ 版本 ${row.version} 强制拉取成功，公告已保存并推送！`
-				} else if (result === ANNOUNCEMENT_RESULT.NOT_FOUND) {
-					return `📭 版本 ${row.version} 拉取完成，但未找到对应公告。`
-				} else if (result === ANNOUNCEMENT_RESULT.FAILED) {
-					return `⚠️ 版本 ${row.version} 拉取失败，请检查网络或代理配置。`
-				} else {
-					return `⏳ 版本 ${row.version} 当前已有拉取任务在执行中，请稍后查看状态。`
-				}
-			} catch (error) {
-				logger.error(`手动强制拉取版本 ${row.version} 异常：%o`, error)
-				return `⚠️ 拉取过程异常，请查看控制台日志。`
-			}
-		}
-
-		async function handleMarkdownContentPush(content, actionName, session) {
-			const annConfig = config.announcementCheck
-			const sendConfig = annConfig?.sendTo
-			if (!sendConfig?.enabled) return `${actionName}失败：请先启用 QQ 群发送功能`
-
-			const groupOpenid = session?.guildId?.trim()
-			if (!groupOpenid) return `${actionName}失败：请在 QQ 群内执行此命令`
-
-			logger.info(`开始 Markdown ${actionName}，目标群 ${groupOpenid}`)
-			const results = await sendToGroups(annConfig, [groupOpenid], content, () => buildMessageImage(content, BRAND.message))
-			const success = results.filter(item => item.ok).length
-			if (success === 0) return `${actionName}失败，请查看日志`
-			logger.info(`Markdown ${actionName}完成，成功 ${success} 个群`)
-		}
-
 		async function handleVersionHistory(session) {
 			const annConfig = config.announcementCheck
 			const sendConfig = annConfig?.sendTo
@@ -1500,9 +1410,16 @@ module.exports = {
 			logger.info(`历史版本推送完成：共 ${rows.length} 条`)
 		}
 
+		// ==========================================
+		// 命令注册
+		// ==========================================
+
 		const d2c = ctx.command('d2c', 'Discord 公告推送管理').action(() => {
 			const commands = ['📦 Discord 公告推送管理', '', '使用方法：']
+			// 严格依据重载后的 config 判断，仅在开启时显示提示
 			if (config.enableTestPush) commands.push('d2c 测试推送 [版本] - 测试 QQ 群推送')
+			if (config.enableForceFetch) commands.push('d2c 强制拉取 [版本] - 手动强制拉取公告')
+
 			commands.push(
 				'd2c 最新公告 - 推送数据库中的最新公告',
 				'd2c 历史公告 [版本] - 查询指定版本的历史公告',
@@ -1512,12 +1429,7 @@ module.exports = {
 			return commands.join('\n')
 		})
 
-		if (config.enableTestPush) {
-			d2c.subcommand('.测试推送 [version:string]', '测试推送').action(async ({ session }, version) => {
-				return handleTestPush(version, session)
-			})
-		}
-
+		// 常规功能命令
 		d2c.subcommand('.最新公告', '推送最新公告', { hidden: true }).action(async ({ session }) => {
 			return handleLatestAnnouncement(session)
 		})
@@ -1535,10 +1447,16 @@ module.exports = {
 			return handleAnnouncementStatus(version, session)
 		})
 
-		if (config.enableForceFetch) {
-			d2c.subcommand('.强制拉取 [version:string]', '手动强制拉取指定版本的公告', { hidden: true }).action(async ({ session }, version) => {
-				return handleForceFetch(version, session)
-			})
-		}
+		// 将内部方法作为依赖注入给外部独立文件，由其接管调试命令的注册
+		setupDebugCommands(ctx, config, {
+			logger,
+			findLatestRow,
+			findRowByVersion,
+			buildContent,
+			sendToGroups,
+			buildAnnouncementImage,
+			getAnnouncementApi: () => announcementApi,
+			ANNOUNCEMENT_RESULT
+		})
 	},
 }
